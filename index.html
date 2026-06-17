@@ -1,0 +1,629 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Super Edu Mario - SMP</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            background: #0b0b2b;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            font-family: 'Segoe UI', Tahoma, sans-serif;
+        }
+        .game-wrapper {
+            background: #1a1a4e;
+            padding: 20px;
+            border-radius: 24px;
+            box-shadow: 0 0 40px #3a3aaa;
+            text-align: center;
+        }
+        canvas {
+            display: block;
+            margin: 0 auto;
+            border-radius: 16px;
+            background: #6b8cff;
+            box-shadow: inset 0 0 20px #3a5fcf;
+            width: 800px;
+            height: 400px;
+        }
+        .panel {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-top: 16px;
+            color: #fff;
+            font-weight: bold;
+            font-size: 18px;
+            padding: 0 10px;
+        }
+        .panel span {
+            background: #2a2a6e;
+            padding: 8px 20px;
+            border-radius: 40px;
+            box-shadow: inset 0 0 10px #5f5fcf;
+        }
+        .btn-reset {
+            background: #ffb347;
+            border: none;
+            color: #1a1a4e;
+            font-weight: bold;
+            font-size: 18px;
+            padding: 8px 28px;
+            border-radius: 40px;
+            cursor: pointer;
+            transition: 0.2s;
+            box-shadow: 0 4px 0 #b16f1a;
+        }
+        .btn-reset:hover {
+            transform: scale(1.05);
+            background: #ffa726;
+        }
+        .btn-reset:active {
+            transform: translateY(4px);
+            box-shadow: none;
+        }
+        .info-soal {
+            background: #2e2e7a;
+            padding: 6px 18px;
+            border-radius: 40px;
+            color: #ffd966;
+            font-size: 16px;
+        }
+        @media (max-width: 850px) {
+            canvas {
+                width: 100%;
+                height: auto;
+                aspect-ratio: 800 / 400;
+            }
+            .panel {
+                flex-wrap: wrap;
+                gap: 10px;
+                justify-content: center;
+            }
+        }
+    </style>
+</head>
+<body>
+
+<div class="game-wrapper">
+    <canvas id="gameCanvas" width="800" height="400"></canvas>
+    <div class="panel">
+        <span>🏆 Skor: <span id="scoreDisplay">0</span></span>
+        <span class="info-soal" id="soalDisplay">📘 5 + 3 = ?</span>
+        <span>❤️ Nyawa: <span id="nyawaDisplay">3</span></span>
+        <button class="btn-reset" id="resetBtn">↺ Ulang</button>
+    </div>
+    <div style="color:#aaa; margin-top:10px; font-size:14px;">
+        ⬅️ ➡️  gerak | ⬆️ lompat | Ambil kotak jawaban yang benar!
+    </div>
+</div>
+
+<script>
+    // ============================================================
+    //  SUPER EDU MARIO — Petualangan Matematika SMP
+    //  Soal ditampilkan di TENGAH layar (bukan pojok)
+    // ============================================================
+
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const scoreSpan = document.getElementById('scoreDisplay');
+    const nyawaSpan = document.getElementById('nyawaDisplay');
+    const soalSpan = document.getElementById('soalDisplay');
+
+    // ---------- DIMENSI ----------
+    const GRAVITY = 0.5;
+    const GROUND_Y = 350;    // lantai (y)
+    const PLAYER_W = 32;
+    const PLAYER_H = 40;
+
+    // ---------- STATE GAME ----------
+    let player = {
+        x: 60,
+        y: GROUND_Y - PLAYER_H,
+        w: PLAYER_W,
+        h: PLAYER_H,
+        vx: 0,
+        vy: 0,
+        onGround: false,
+        facing: 1  // 1=kanan, -1=kiri
+    };
+
+    let skor = 0;
+    let nyawa = 3;
+    let gameOver = false;
+
+    // ---------- SOAL & JAWABAN ----------
+    let soal = { a: 5, b: 3, operator: '+', jawabanBenar: 8 };
+    let pilihanJawaban = [];       // array { x, y, w, h, nilai, diambil }
+    let jawabanDiambil = false;    // agar 1 soal cuma 1 kali ambil
+
+    // ---------- TOMBOL ----------
+    const keys = {
+        ArrowLeft: false,
+        ArrowRight: false,
+        ArrowUp: false
+    };
+
+    // ---------- RESET GAME ----------
+    function resetGame() {
+        player.x = 60;
+        player.y = GROUND_Y - PLAYER_H;
+        player.vx = 0;
+        player.vy = 0;
+        player.onGround = false;
+        skor = 0;
+        nyawa = 3;
+        gameOver = false;
+        jawabanDiambil = false;
+        generateSoal();
+        updateUI();
+    }
+
+    // ---------- GENERATE SOAL + PILIHAN ----------
+    function generateSoal() {
+        // Soal matematika SMP: penjumlahan, pengurangan, perkalian sederhana
+        const operators = ['+', '-', '×'];
+        const op = operators[Math.floor(Math.random() * operators.length)];
+        let a, b, jawaban;
+
+        if (op === '+') {
+            a = Math.floor(Math.random() * 18) + 2;  // 2..19
+            b = Math.floor(Math.random() * 18) + 2;
+            jawaban = a + b;
+        } else if (op === '-') {
+            a = Math.floor(Math.random() * 18) + 10; // 10..27
+            b = Math.floor(Math.random() * (a - 2)) + 2; // supaya tidak negatif
+            jawaban = a - b;
+        } else { // ×
+            a = Math.floor(Math.random() * 9) + 2;   // 2..10
+            b = Math.floor(Math.random() * 9) + 2;
+            jawaban = a * b;
+        }
+
+        soal = { a, b, operator: op, jawabanBenar: jawaban };
+        soalSpan.innerText = `📘 ${a} ${op} ${b} = ?`;
+
+        // Buat 4 pilihan (3 salah + 1 benar)
+        let pilihan = new Set();
+        pilihan.add(jawaban);
+
+        // tambahkan 3 angka berbeda di sekitar jawaban
+        let attempts = 0;
+        while (pilihan.size < 4 && attempts < 200) {
+            let offset = Math.floor(Math.random() * 13) - 6; // -6 .. 6
+            let candidate = jawaban + offset;
+            if (candidate >= 0 && candidate !== jawaban && candidate < 200) {
+                pilihan.add(candidate);
+            }
+            attempts++;
+        }
+        // jika masih kurang, paksa tambah
+        let filler = [jawaban + 1, jawaban + 2, jawaban - 1];
+        for (let f of filler) {
+            if (pilihan.size >= 4) break;
+            if (f >= 0 && !pilihan.has(f)) pilihan.add(f);
+        }
+        // konversi ke array & acak
+        let arr = Array.from(pilihan);
+        for (let i = arr.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [arr[i], arr[j]] = [arr[j], arr[i]];
+        }
+        // ambil 4
+        arr = arr.slice(0, 4);
+
+        // posisikan kotak jawaban di atas panggung (tampilan)
+        pilihanJawaban = arr.map((nilai, idx) => {
+            // letakkan di x: 150, 350, 550, 650 (kurang lebih)
+            const x = 160 + idx * 170;
+            const y = 170 + Math.sin(idx * 1.5) * 25; // efek bergelombang
+            return {
+                x: x,
+                y: y,
+                w: 60,
+                h: 50,
+                nilai: nilai,
+                diambil: false
+            };
+        });
+
+        jawabanDiambil = false;
+    }
+
+    // ---------- FUNGSI AMBIL JAWABAN ----------
+    function ambilJawaban(index) {
+        if (gameOver) return;
+        if (jawabanDiambil) return;
+        const item = pilihanJawaban[index];
+        if (!item || item.diambil) return;
+
+        // cek jarak player ke kotak
+        const px = player.x + player.w / 2;
+        const py = player.y + player.h / 2;
+        const cx = item.x + item.w / 2;
+        const cy = item.y + item.h / 2;
+        const dist = Math.hypot(px - cx, py - cy);
+
+        if (dist < 60) {
+            item.diambil = true;
+            jawabanDiambil = true;
+
+            if (item.nilai === soal.jawabanBenar) {
+                // BENAR
+                skor += 10;
+                // efek visual: langsung generate soal baru setelah delay kecil
+                setTimeout(() => {
+                    if (!gameOver) {
+                        generateSoal();
+                        jawabanDiambil = false;
+                        updateUI();
+                    }
+                }, 200);
+            } else {
+                // SALAH → nyawa berkurang
+                nyawa--;
+                if (nyawa <= 0) {
+                    gameOver = true;
+                    nyawa = 0;
+                } else {
+                    // soal baru tetap, tapi jangan langsung ganti?
+                    // biar player bisa coba lagi, tapi kita reset pilihan?
+                    // kita reset semua pilihan (diambil = false) agar bisa coba lagi
+                    pilihanJawaban.forEach(p => p.diambil = false);
+                    jawabanDiambil = false;
+                    // generate ulang posisi pilihan (agar fresh)
+                    generateSoal(); // sekalian ganti soal biar tidak membosankan
+                }
+                updateUI();
+            }
+            updateUI();
+        }
+    }
+
+    // ---------- UPDATE UI ----------
+    function updateUI() {
+        scoreSpan.innerText = skor;
+        nyawaSpan.innerText = nyawa;
+        if (gameOver) {
+            soalSpan.innerText = '💀 GAME OVER — Klik Ulang';
+        }
+    }
+
+    // ---------- FISIKA & UPDATE ----------
+    function update() {
+        if (gameOver) return;
+
+        // Gerak horizontal
+        let moveX = 0;
+        if (keys.ArrowLeft) { moveX = -4; player.facing = -1; }
+        if (keys.ArrowRight) { moveX = 4; player.facing = 1; }
+        player.vx = moveX;
+
+        // Lompat
+        if (keys.ArrowUp && player.onGround) {
+            player.vy = -10;
+            player.onGround = false;
+        }
+
+        // Gravitasi
+        player.vy += GRAVITY;
+        if (player.vy > 12) player.vy = 12;
+
+        // Update posisi
+        player.x += player.vx;
+        player.y += player.vy;
+
+        // Batas kiri/kanan
+        if (player.x < 0) player.x = 0;
+        if (player.x + player.w > 800) player.x = 800 - player.w;
+
+        // Lantai
+        if (player.y + player.h >= GROUND_Y) {
+            player.y = GROUND_Y - player.h;
+            player.vy = 0;
+            player.onGround = true;
+        } else {
+            player.onGround = false;
+        }
+
+        // Interaksi dengan kotak jawaban (collision detection)
+        for (let i = 0; i < pilihanJawaban.length; i++) {
+            const item = pilihanJawaban[i];
+            if (item.diambil) continue;
+            // bounding box sederhana
+            if (player.x + player.w > item.x &&
+                player.x < item.x + item.w &&
+                player.y + player.h > item.y &&
+                player.y < item.y + item.h) {
+                ambilJawaban(i);
+                break;
+            }
+        }
+
+        // Jatuh dari dunia?
+        if (player.y > 420) {
+            nyawa--;
+            if (nyawa <= 0) {
+                gameOver = true;
+                nyawa = 0;
+            } else {
+                // respawn
+                player.x = 60;
+                player.y = GROUND_Y - PLAYER_H;
+                player.vy = 0;
+                player.vx = 0;
+                // reset posisi kotak (biar gampang)
+                generateSoal();
+                jawabanDiambil = false;
+            }
+            updateUI();
+        }
+
+        updateUI();
+    }
+
+    // ---------- GAMBAR ----------
+    function draw() {
+        ctx.clearRect(0, 0, 800, 400);
+
+        // ----- LATAR -----
+        // langit
+        const grad = ctx.createLinearGradient(0, 0, 0, 400);
+        grad.addColorStop(0, '#4a7bf5');
+        grad.addColorStop(0.7, '#8bb3ff');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, 800, 400);
+
+        // awan
+        ctx.fillStyle = 'rgba(255,255,255,0.5)';
+        for (let i = 0; i < 5; i++) {
+            let x = (i * 190 + Date.now() * 0.01) % 900 - 100;
+            ctx.beginPath();
+            ctx.arc(x, 40 + i * 15, 30 + i * 6, 0, Math.PI * 2);
+            ctx.arc(x + 40, 30 + i * 12, 35 + i * 4, 0, Math.PI * 2);
+            ctx.arc(x + 80, 45 + i * 10, 28 + i * 5, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        // tanah
+        ctx.fillStyle = '#4f8a3a';
+        ctx.fillRect(0, GROUND_Y, 800, 50);
+        ctx.fillStyle = '#3d7130';
+        ctx.fillRect(0, GROUND_Y + 10, 800, 10);
+        // rumput
+        ctx.fillStyle = '#6ab04c';
+        ctx.fillRect(0, GROUND_Y - 2, 800, 6);
+
+        // ----- GAMBAR PILIHAN JAWABAN (KOTAK) -----
+        pilihanJawaban.forEach((item, idx) => {
+            if (item.diambil) {
+                ctx.globalAlpha = 0.3;
+            } else {
+                ctx.globalAlpha = 1;
+            }
+            // kotak
+            const isBenar = (item.nilai === soal.jawabanBenar);
+            ctx.shadowColor = '#00000055';
+            ctx.shadowBlur = 12;
+
+            // warna sesuai nilai
+            let warna = '#f1c40f';
+            if (isBenar) warna = '#2ecc71';
+            else warna = '#e67e22';
+
+            ctx.fillStyle = warna;
+            ctx.strokeStyle = '#2c3e50';
+            ctx.lineWidth = 3;
+            ctx.shadowBlur = 10;
+            ctx.beginPath();
+            ctx.roundRect(item.x, item.y, item.w, item.h, 10);
+            ctx.fill();
+            ctx.stroke();
+
+            // tulisan angka
+            ctx.shadowBlur = 0;
+            ctx.fillStyle = '#1e1e2f';
+            ctx.font = 'bold 22px "Segoe UI", sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(item.nilai, item.x + item.w / 2, item.y + item.h / 2 + 2);
+
+            // label kecil "Pilih"
+            ctx.font = '10px sans-serif';
+            ctx.fillStyle = '#2c3e50';
+            ctx.fillText('⬆ ambil', item.x + item.w / 2, item.y + item.h + 16);
+
+            ctx.globalAlpha = 1;
+            ctx.shadowBlur = 0;
+        });
+
+        // ----- GAMBAR PLAYER (MARIO STYLE) -----
+        const px = player.x, py = player.y;
+        // tubuh
+        ctx.shadowBlur = 16;
+        ctx.shadowColor = '#00000066';
+        // topi & rambut
+        ctx.fillStyle = '#d32f2f';
+        ctx.beginPath();
+        ctx.ellipse(px + 16, py + 8, 16, 10, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#b71c1c';
+        ctx.fillRect(px + 6, py + 2, 20, 8);
+
+        // wajah
+        ctx.fillStyle = '#f5cba7';
+        ctx.fillRect(px + 6, py + 10, 20, 16);
+        // mata
+        ctx.fillStyle = '#1e1e2f';
+        ctx.fillRect(px + 10, py + 12, 4, 4);
+        ctx.fillRect(px + 18, py + 12, 4, 4);
+        // kumis
+        ctx.fillStyle = '#5d4037';
+        ctx.fillRect(px + 8, py + 20, 16, 4);
+
+        // badan (baju merah)
+        ctx.fillStyle = '#d32f2f';
+        ctx.fillRect(px + 6, py + 26, 20, 10);
+        // overall biru
+        ctx.fillStyle = '#1565c0';
+        ctx.fillRect(px + 4, py + 30, 8, 10);
+        ctx.fillRect(px + 20, py + 30, 8, 10);
+        // kancing
+        ctx.fillStyle = '#fbc02d';
+        ctx.fillRect(px + 12, py + 30, 3, 3);
+        ctx.fillRect(px + 17, py + 30, 3, 3);
+
+        // sepatu
+        ctx.fillStyle = '#4e342e';
+        ctx.fillRect(px + 2, py + 38, 12, 6);
+        ctx.fillRect(px + 18, py + 38, 12, 6);
+
+        // Tangan (arah sesuai facing)
+        ctx.fillStyle = '#f5cba7';
+        if (player.facing === 1) {
+            ctx.fillRect(px + 26, py + 26, 8, 8);
+        } else {
+            ctx.fillRect(px - 2, py + 26, 8, 8);
+        }
+
+        // =====================================================
+        //  🎯 SOAL DITAMPILKAN DI TENGAH LAYAR (BESAR)
+        // =====================================================
+        ctx.shadowBlur = 0;
+        
+        // Background transparan untuk soal di tengah
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+        ctx.beginPath();
+        ctx.roundRect(200, 10, 400, 70, 20);
+        ctx.fill();
+        
+        // Border glow
+        ctx.shadowColor = '#ffd700';
+        ctx.shadowBlur = 25;
+        ctx.strokeStyle = '#ffd700';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.roundRect(200, 10, 400, 70, 20);
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+        
+        // Teks soal di tengah
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 36px "Segoe UI", Arial, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(`📐 ${soal.a} ${soal.operator} ${soal.b} = ?`, 400, 48);
+        
+        // Tambahan petunjuk kecil
+        ctx.fillStyle = 'rgba(255, 215, 0, 0.8)';
+        ctx.font = '14px sans-serif';
+        ctx.fillText('⬆ Ambil kotak jawaban yang benar!', 400, 95);
+
+        // jika game over
+        if (gameOver) {
+            ctx.fillStyle = '#000000aa';
+            ctx.fillRect(0, 0, 800, 400);
+            ctx.fillStyle = '#ffdd57';
+            ctx.font = 'bold 44px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('💀 GAME OVER', 400, 180);
+            ctx.font = '24px sans-serif';
+            ctx.fillStyle = '#fff';
+            ctx.fillText('Tekan "Ulang" untuk mencoba lagi', 400, 250);
+            ctx.textAlign = 'left';
+        }
+
+        // reset shadow
+        ctx.shadowBlur = 0;
+    }
+
+    // helper roundRect
+    CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
+        if (w < 2 * r) r = w / 2;
+        if (h < 2 * r) r = h / 2;
+        this.moveTo(x + r, y);
+        this.lineTo(x + w - r, y);
+        this.quadraticCurveTo(x + w, y, x + w, y + r);
+        this.lineTo(x + w, y + h - r);
+        this.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+        this.lineTo(x + r, y + h);
+        this.quadraticCurveTo(x, y + h, x, y + h - r);
+        this.lineTo(x, y + r);
+        this.quadraticCurveTo(x, y, x + r, y);
+        this.closePath();
+        return this;
+    };
+
+    // ---------- LOOP GAME ----------
+    function gameLoop() {
+        update();
+        draw();
+        requestAnimationFrame(gameLoop);
+    }
+
+    // ---------- EVENT KEYBOARD ----------
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            keys[e.key] = true;
+        }
+    });
+    document.addEventListener('keyup', (e) => {
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            keys[e.key] = false;
+        }
+    });
+
+    // ---------- RESET BUTTON ----------
+    document.getElementById('resetBtn').addEventListener('click', () => {
+        resetGame();
+        generateSoal();
+        updateUI();
+    });
+
+    // ---------- MULAI ----------
+    resetGame();
+    generateSoal();
+    updateUI();
+    gameLoop();
+
+    // Kontrol mobile (sentuhan)
+    canvas.addEventListener('click', (e) => {
+        const rect = canvas.getBoundingClientRect();
+        const x = (e.clientX - rect.left) / rect.width * 800;
+        const y = (e.clientY - rect.top) / rect.height * 400;
+        
+        if (gameOver) return;
+        
+        // Jika klik di area soal (tengah atas), jangan trigger gerak
+        if (y < 100 && x > 200 && x < 600) return;
+        
+        // Gerak kiri/kanan
+        if (x > 400) {
+            keys.ArrowRight = true;
+            setTimeout(() => keys.ArrowRight = false, 150);
+        } else {
+            keys.ArrowLeft = true;
+            setTimeout(() => keys.ArrowLeft = false, 150);
+        }
+        
+        // Lompat jika klik bagian atas layar (tapi bukan di area soal)
+        if (y < 200 && !(x > 200 && x < 600 && y < 100)) {
+            keys.ArrowUp = true;
+            setTimeout(() => keys.ArrowUp = false, 100);
+        }
+    });
+
+    console.log('🎮 SUPER EDU MARIO — Soal ditampilkan di TENGAH layar!');
+</script>
+</body>
+</html>
